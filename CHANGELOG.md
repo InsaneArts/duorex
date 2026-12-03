@@ -2,6 +2,11 @@
 
 Each release of duorex, newest first. Changes that are not in a release yet are under `## Unreleased`.
 
+## Unreleased
+
+**Fixed**
+- With Rex 0.1.0-preview.25, the device stayed on screen after you changed to another session or tab, and `duorex run` and `duorex open` could not open the pane. That Rex no longer sets `REX_SESSION`, so duorex now asks Rex which session its pane is in.
+
 ## 0.3.1
 
 **Fixed**
