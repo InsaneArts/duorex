@@ -17,7 +17,7 @@ final class RexHost {
     /// Nil when duorex is not running inside a Rex pane.
     init?() {
         let environment = ProcessInfo.processInfo.environment
-        guard let directory = environment["REX_BIN_DIR"], let session = environment["REX_SESSION"], let block = environment["REX_BLOCK"] else { return nil }
+        guard let directory = environment["REX_BIN_DIR"], let session = Self.session, let block = environment["REX_BLOCK"] else { return nil }
         rex = URL(fileURLWithPath: directory).appendingPathComponent("rex")
         self.session = session
         self.block = block
@@ -27,16 +27,34 @@ final class RexHost {
     /// stays where it is. Returns false when this is not a Rex pane.
     static func openPane(running command: [String]) async throws -> Bool {
         let environment = ProcessInfo.processInfo.environment
-        guard let directory = environment["REX_BIN_DIR"], let session = environment["REX_SESSION"], let block = environment["REX_BLOCK"] else { return false }
+        guard let directory = environment["REX_BIN_DIR"], let session, let block = environment["REX_BLOCK"] else { return false }
         let rex = URL(fileURLWithPath: directory).appendingPathComponent("rex").path
         _ = try await Shell.run(rex, ["split", "--session", session, "--block", block, "--split=right", "--ratio", "42", "--focus=false",
                                       "--label", "duorex", "--"] + command)
         return true
     }
 
-    /// The Rex session this command runs in, or nil outside Rex.
-    static var session: String? {
-        ProcessInfo.processInfo.environment["REX_SESSION"]
+    /// The Rex session this command runs in, or nil outside Rex. Earlier Rex set REX_SESSION.
+    /// Rex 0.1.0-preview.25 sets only REX_BLOCK, so the session is asked of the block.
+    static let session: String? = {
+        let environment = ProcessInfo.processInfo.environment
+        if let session = environment["REX_SESSION"], !session.isEmpty { return session }
+        guard let directory = environment["REX_BIN_DIR"], let block = environment["REX_BLOCK"] else { return nil }
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: directory).appendingPathComponent("rex")
+        process.arguments = ["block", "inspect", block, "--json"]
+        let pipe = Pipe()
+        process.standardOutput = pipe
+        process.standardError = FileHandle.nullDevice
+        guard (try? process.run()) != nil else { return nil }
+        let data = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return session(fromBlock: data)
+    }()
+
+    /// The session in what `rex block inspect --json` prints.
+    nonisolated static func session(fromBlock data: Data) -> String? {
+        (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["session_id"] as? String
     }
 
     func start() {
